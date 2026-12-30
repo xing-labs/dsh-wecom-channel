@@ -143,3 +143,50 @@ export function apply(ctx: Context) {
 浏览器端入口是 `src/client/index.ts`。在 `src/client/Settings.tsx` 编辑设置表单，在 `Settings.module.css` 和 `locales.ts` 中维护局部样式和中英文文案。表单使用 DSH 的 `SettingsForm`、`SettingsValueField`、`SettingsSecretField`、`Switch` 和 `Menu` 等共享组件。
 
 首次开发运行 `pnpm run build`，只改设置页时可运行 `pnpm run build:client` 或 `pnpm run watch:client`。监听模式在源码变更后重新打包，刷新 DSH Web 页面检查结果。浏览器通过包的 `./client` 导出加载生成的 `dist/client.js`。
+
+## 本地验证
+
+DSH 的开发依赖、宿主依赖和 `engines.dsh` 按同一版本升级。存储表的 Schema 直接传给 DSH，项目使用与 `@deepseek-ai/dsh-storage-domain` 相同的 Zod 版本，避免跨版本的类型不兼容。
+
+开发环境、分层约定与提交流程见[贡献指南](CONTRIBUTING.md)。合入 `main` 需通过 PR。创建或更新 PR 时，[Check 工作流](.github/workflows/check.yml) 会按锁文件安装依赖，校验 PR 中的提交信息并运行 `pnpm run check`。发布仍需手动触发。
+
+运行 `pnpm run check` 会依次检查依赖权限和版本、格式、Oxlint 规则、工具和测试代码的类型，再运行 `pnpm test`。Host 与客户端在构建时由 `tsc` 进行类型检查，任一环节失败都会中止流程。整个过程无需机器人凭据。
+
+| 命令                          | 作用                                                                                         |
+| ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `pnpm run check:dependencies` | 检查 pnpm 依赖权限、DSH 版本、宿主依赖声明和存储域的 Zod 版本                                |
+| `pnpm run lint`               | 使用 Oxlint 和 tsrs 执行类型感知检查，检查分层和循环依赖，警告和无效的禁用注释都会使检查失败 |
+| `pnpm run lint:typed`         | `pnpm run lint` 的兼容别名                                                                   |
+| `pnpm run lint:fix`           | 应用 Oxlint 的自动修复                                                                       |
+| `pnpm run format:check`       | 使用 Oxfmt 检查格式，不改文件                                                                |
+| `pnpm run format`             | 使用 Oxfmt 统一格式                                                                          |
+| `pnpm run typecheck`          | 使用 tsrs 检查 Host、客户端、工具和测试，不生成构建产物                                      |
+| `pnpm run typecheck:tools`    | 仅检查发布脚本和工具配置                                                                     |
+| `pnpm run typecheck:test`     | 按 `tsconfig.test.json` 单独检查 `tests/` 下的 TypeScript 用例和测试辅助代码                 |
+| `pnpm test`                   | 构建插件，按包名加载 Host、检查公开导出和类型声明文件，再运行全部测试                        |
+| `pnpm run test:watch`         | 监听并重跑相关用例，客户端加载测试从源码在内存中打包                                         |
+
+要单独验证组合包能否加载，可在临时目录中检查配置。
+
+```sh
+(
+  export DSH_HOME="$(mktemp -d)"
+  dsh plugin --profile channel-test add "$PWD"
+  dsh --profile channel-test --dump-config
+)
+```
+
+输出应包含名为 `@xing-labs/dsh-wecom-channel` 的插件行。DSH 0.4.0-rc.2 的独立配置目录关闭了自动安装 peer 依赖，pnpm 可能提示缺少宿主依赖。请核对 DSH 版本，Cordis、Schemastery 和 DSH 的 peer 依赖由宿主提供。真实企微环境的联调步骤见[首版验收](docs/architecture.md#acceptance)。
+
+## 提交代码
+
+在本地 Git 仓库运行 `pnpm install --frozen-lockfile` 安装开发依赖时，Lefthook 会自动安装钩子。可用 `pnpm exec lefthook check-install` 检查安装状态，必要时用 `pnpm exec lefthook install` 重新安装。
+
+- **pre-commit** 仅处理已暂存的匹配文件。先用 `pnpm run lint:fix` 执行类型感知检查和自动修复，再用 Oxfmt 格式化代码、配置和文档。修复结果会重新暂存，未解决的警告或错误会阻止提交。
+- **commit-msg** 使用 Commitlint 校验 Conventional Commits 格式，范围可选。例如 `feat(bot): 支持群聊追问`、`fix: 避免重复回复`。
+
+提交被拦截后，可用 `git diff --cached` 检查自动修复结果，修正剩余问题再提交。
+
+## 存储升级
+
+`wecom_channel` 存储域升级为 v2，兼容读取 v1 的会话绑定和数字回执。未过期的旧回执继续去重。升级前请备份原存储，旧版插件无法读取 v2 数据。如需回退，请停用通道并核对升级后提交的任务，避免恢复备份后重复执行。

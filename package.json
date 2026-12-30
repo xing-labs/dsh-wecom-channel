@@ -45,6 +45,7 @@
     "lint:fix": "oxlint --fix",
     "format": "oxfmt --write",
     "format:check": "oxfmt --check",
+    "check": "pnpm run check:dependencies && pnpm run format:check && pnpm run lint && pnpm run typecheck:tools && pnpm run typecheck:test && pnpm test",
     "check:dependencies": "pnpm permissions check && node scripts/check-dependencies.ts",
     "typecheck": "tsrs -p tsconfig.host.json --noEmit && tsrs -p tsconfig.client.json --noEmit && pnpm run typecheck:tools && pnpm run typecheck:test",
     "typecheck:tools": "tsrs -p tsconfig.tools.json",
