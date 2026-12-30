@@ -12,11 +12,23 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "locale/*.json"
   ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-api-workspace-controller"
+      ]
     }
   },
   "engines": {
@@ -24,17 +36,20 @@
   },
   "packageManager": "pnpm@12.31.0",
   "scripts": {
-    "build": "tsc -p tsconfig.host.json",
+    "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true })\" && tsc -b tsconfig.client.build.json --force --stopBuildOnErrors && pnpm run bundle:client",
+    "build:client": "tsc -p tsconfig.client.json && pnpm run bundle:client",
+    "bundle:client": "tsdown --config-loader native",
+    "watch:client": "pnpm run bundle:client --watch",
     "lint": "oxlint",
     "lint:typed": "pnpm run lint",
     "lint:fix": "oxlint --fix",
     "format": "oxfmt --write",
     "format:check": "oxfmt --check",
     "check:dependencies": "pnpm permissions check && node scripts/check-dependencies.ts",
-    "typecheck": "tsrs -p tsconfig.host.json --noEmit && pnpm run typecheck:tools && pnpm run typecheck:test",
+    "typecheck": "tsrs -p tsconfig.host.json --noEmit && tsrs -p tsconfig.client.json --noEmit && pnpm run typecheck:tools && pnpm run typecheck:test",
     "typecheck:tools": "tsrs -p tsconfig.tools.json",
     "typecheck:test": "tsrs -p tsconfig.test.json",
-    "test": "pnpm run build && vitest run",
+    "test": "pnpm run build && node scripts/check-package.ts && vitest run --mode built",
     "test:watch": "vitest --watch"
   },
   "peerDependencies": {
@@ -94,5 +109,17 @@
     "@deepseek-ai/dsh-home-paths": "0.4.0-rc.2",
     "@wecom/aibot-node-sdk": "^1.0.7",
     "zod": "4.6.6"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
   }
 }
