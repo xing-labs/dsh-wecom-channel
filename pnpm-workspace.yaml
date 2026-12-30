@@ -1,0 +1,7 @@
+permissions:
+  lefthook:
+    build: true
+  tsdown:
+    skills: false
+
+minimumReleaseAge: 60

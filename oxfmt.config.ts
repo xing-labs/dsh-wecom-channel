@@ -1,0 +1,10 @@
+import { defineConfig } from 'oxfmt'
+
+export default defineConfig({
+  printWidth: 100,
+  singleQuote: true,
+  semi: false,
+  arrowParens: 'avoid',
+  sortPackageJson: false,
+  ignorePatterns: ['pnpm-lock.yaml', 'dist/**', 'coverage/**'],
+})
