@@ -1,5 +1,5 @@
 {
-  "name": "dsh-wecom-channel",
+  "name": "@xing-labs/dsh-wecom-channel",
   "version": "0.1.0-dev.0",
   "private": true,
   "description": "DeepSeek Harness 企业微信会话插件",
