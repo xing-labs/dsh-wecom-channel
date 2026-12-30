@@ -1,8 +1,12 @@
 {
   "name": "@xing-labs/dsh-wecom-channel",
-  "version": "0.1.0-dev.0",
-  "private": true,
+  "version": "0.1.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "description": "DeepSeek Harness 企业微信会话插件",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/xing-labs/dsh-wecom-channel.git"
@@ -12,6 +16,8 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
+    "CONTRIBUTING.md",
+    "docs/architecture.md",
     "cordis.patch.yml",
     "locale/*.json"
   ],
@@ -40,6 +46,8 @@
     "build:client": "tsc -p tsconfig.client.json && pnpm run bundle:client",
     "bundle:client": "tsdown --config-loader native",
     "watch:client": "pnpm run bundle:client --watch",
+    "release:version": "pnpm version --no-git-tag-version --no-git-checks",
+    "release:pack": "pnpm run check && node scripts/release.ts",
     "lint": "oxlint",
     "lint:typed": "pnpm run lint",
     "lint:fix": "oxlint --fix",

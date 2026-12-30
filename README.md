@@ -190,3 +190,32 @@ DSH 的开发依赖、宿主依赖和 `engines.dsh` 按同一版本升级。存�
 ## 存储升级
 
 `wecom_channel` 存储域升级为 v2，兼容读取 v1 的会话绑定和数字回执。未过期的旧回执继续去重。升级前请备份原存储，旧版插件无法读取 v2 数据。如需回退，请停用通道并核对升级后提交的任务，避免恢复备份后重复执行。
+
+## 版本与手动发布
+
+`package.json` 中的 `version` 是发布版本。首版沿用 `0.1.0`。后续用 `pnpm run release:version patch` 递增修订号，也可传入 `minor`、`major` 或明确的版本号（如 `0.2.0-rc.1`）。命令不会提交代码或创建 Git 标签。
+
+运行 `pnpm run release:pack` 完成全部检查、构建和打包。脚本会在独立的临时目录用 npm 安装 `.tgz`，加载 Host 并编译使用 Host 和客户端公开接口的 TypeScript 示例。验证通过后，`artifacts/` 中会有安装包和 SHA-256 校验文件。可用上面的安装包命令在独立 DSH 环境试装。
+
+### 首次配置
+
+1. 将工作流随待发布代码合入默认分支 `main` 后，GitHub 才会显示[手动运行入口](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)。推送、合并和创建标签都不会自动发布。
+2. 确认 npm 账号有权在 `@xing-labs` 下创建公开包。首次发布可在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 添加 `NPM_TOKEN`。使用限定该 scope 的短期读写令牌，并按 [npm 的自动发布要求](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification/) 启用 Bypass 2FA。
+3. 建包后推荐在 npm 配置 [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)，选择 GitHub Actions，填写组织 `xing-labs`、仓库 `dsh-wecom-channel`、工作流文件 `release.yml`，环境留空。工作流已允许 OIDC 授权，切换后可移除并吊销临时令牌。
+
+### 运行 Release
+
+1. 在 **Actions → Release → Run workflow** 选择分支，输入与该分支 `package.json` 完全一致的版本号，不带 `v`。
+2. 默认只预演，执行检查、构建、打包和 npm 试发布，可从本次运行的 Artifacts 下载安装包及校验文件。预演无需发布凭据。
+3. 确认预演结果后，在原仓库选择 `main`，勾选正式发布并再次运行。工作流会将同一份安装包公开发布到 npm，随后在本次运行的提交上创建 Git 标签和 GitHub Release，附上安装包和校验文件。
+
+| 版本示例     | npm 标签 | GitHub Release         |
+| ------------ | -------- | ---------------------- |
+| `0.1.0`      | `latest` | `v0.1.0` 正式版        |
+| `0.2.0-rc.1` | `next`   | `v0.2.0-rc.1` 预发布版 |
+
+正式发布会检查版本顺序和重复标签。若 npm 已成功而 GitHub Release 失败，先检查是否已有标签或草稿。没有时可重跑失败的作业，工作流仅在 npm 上同版本安装包的完整性校验一致时跳过上传。若已有标签或草稿，请核对目标提交并补全对应的 Release。
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。
