@@ -1,10 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { createCommandRegistry } from './commands.js'
+import type { CommandRegistrar } from './contracts/channel.ts'
+import { createCommandRegistry } from './channel/commands.ts'
 
-export type { CommandEvent, CommandHandler } from './commands.js'
+export type { CommandEvent, CommandHandler } from './contracts/channel.ts'
 
 export interface WecomChannel {
-  readonly commands: Pick<ReturnType<typeof createCommandRegistry>, 'register'>
+  readonly commands: CommandRegistrar
 }
 
 declare module '@deepseek-ai/cordis' {

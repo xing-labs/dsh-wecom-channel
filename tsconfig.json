@@ -18,6 +18,9 @@
     },
     {
       "path": "./tsconfig.tools.json"
+    },
+    {
+      "path": "./tsconfig.test.json"
     }
   ]
 }

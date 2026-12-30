@@ -31,9 +31,11 @@
     "format": "oxfmt --write",
     "format:check": "oxfmt --check",
     "check:dependencies": "pnpm permissions check && node scripts/check-dependencies.ts",
-    "typecheck": "tsrs -p tsconfig.host.json --noEmit && pnpm run typecheck:tools",
+    "typecheck": "tsrs -p tsconfig.host.json --noEmit && pnpm run typecheck:tools && pnpm run typecheck:test",
     "typecheck:tools": "tsrs -p tsconfig.tools.json",
-    "test": "pnpm run build && node --test tests/*.test.mjs"
+    "typecheck:test": "tsrs -p tsconfig.test.json",
+    "test": "pnpm run build && vitest run",
+    "test:watch": "vitest --watch"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.3.0",
