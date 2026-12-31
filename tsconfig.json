@@ -4,12 +4,18 @@
     "module": "NodeNext",
     "rootDir": "src",
     "outDir": "dist",
-    "types": ["node"],
     "strict": true,
     "verbatimModuleSyntax": true,
+    "rewriteRelativeImportExtensions": true,
     "noEmitOnError": true,
     "declaration": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts"]
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.host.json" },
+    { "path": "./tsconfig.client.json" },
+    { "path": "./tsconfig.tools.json" },
+    { "path": "./tsconfig.test.json" }
+  ]
 }

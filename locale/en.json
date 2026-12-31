@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "WeCom Channel",
+    "description": "Use DSH in WeCom direct messages and group mentions. By default, each contact or group gets a workspace. Follow the DSH default model or choose one for WeCom. Replies stay in the originating chat."
+  }
+}
