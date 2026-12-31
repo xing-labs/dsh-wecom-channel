@@ -310,17 +310,21 @@ test('私聊欢迎、群任务菜单与按钮仅回复原请求，冒用、伪�
         msgtype: 'template_card',
         template_card: expect.objectContaining({
           main_title: expect.objectContaining({ title: expect.stringContaining('你好') }),
+          sub_title_text: expect.stringContaining('失效后请发送「菜单」'),
         }),
       }),
       WsCmd.RESPONSE_WELCOME,
     )
     const menu = reply.mock.calls.find(([frame]) => frame.headers.req_id === 'menu')?.[1]
+    expect(menu).not.toHaveProperty('stream')
     expect(menu).toMatchObject({
-      msgtype: 'stream_with_template_card',
-      stream: { finish: true },
+      msgtype: 'template_card',
       template_card: {
         card_type: 'button_interaction',
-        button_list: [{ key: 'status' }, { key: 'stop' }],
+        source: { desc: '5 分钟内仅可操作一次' },
+        main_title: { title: '本次任务操作' },
+        sub_title_text: '发卡时任务正在执行。\n失效后请发送「菜单」获取新卡。',
+        button_list: [{ key: 'status', text: '查看进度' }, { key: 'stop' }],
       },
     })
     const id = (menu as { template_card: { task_id: string } }).template_card.task_id
@@ -352,6 +356,7 @@ test('私聊欢迎、群任务菜单与按钮仅回复原请求，冒用、伪�
         template_card: {
           card_type: 'text_notice',
           task_id: id,
+          card_action: { type: 1, url: 'https://github.com/xing-labs/dsh-wecom-channel#readme' },
           main_title: { title: '操作结果' },
           sub_title_text: '已请求停止当前任务。',
         },
@@ -445,9 +450,13 @@ test('受理十秒后只附一次操作卡片，保留最新进度，短任务�
     expect(sent.filter(frame => frame.card)).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(1)
     const latest = sent.at(-1)
+    expect(sent.at(-2)).toMatchObject({ text: '最新内容', card: undefined })
     expect(latest).toMatchObject({
-      text: '最新内容',
-      card: { buttons: [{ key: 'status' }, { key: 'stop' }] },
+      text: '',
+      card: {
+        title: '本次任务操作',
+        buttons: [{ key: 'status', text: '查看进度' }, { key: 'stop' }],
+      },
     })
     assert.isDefined(latest?.card)
     finish.resolve('final')
@@ -466,6 +475,64 @@ test('受理十秒后只附一次操作卡片，保留最新进度，短任务�
     expect(control).not.toHaveBeenCalled()
   } finally {
     finish.resolve('final')
+    vi.useRealTimers()
+  }
+})
+
+test('长任务卡片单独回复原请求，卡片发送失败仍能发送待发进度和最终文本', async () => {
+  const client = createClient('bot', 'test-only')
+  vi.spyOn(client, 'connect').mockReturnValue(client)
+  vi.spyOn(client, 'disconnect').mockImplementation(() => {})
+  const headers = { req_id: 'pending' }
+  const send = vi.spyOn(client, 'reply').mockImplementation(async (original, body) => {
+    if (body.msgtype === 'template_card') throw new Error('lost acknowledgement')
+    return original
+  })
+  const warn = vi.fn<(message: string) => void>()
+  const card: ActionCard = {
+    id: 'one',
+    title: '本次任务操作',
+    description: '可停止任务',
+    buttons: [{ key: 'stop', text: '停止本次任务' }],
+  }
+  const done = Promise.withResolvers<void>()
+  const close = connect(
+    client,
+    {
+      async receive(_, reply) {
+        reply.progress('正在处理')
+        reply.progress('最新进度')
+        reply.attach?.(card)
+        reply.attach?.(card)
+        await done.promise
+        await reply.finish('完成')
+      },
+    },
+    () => {},
+    warn,
+  )
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  try {
+    client.emit('authenticated')
+    client.emit('message.text', { headers, body: frame('pending', '@助手 提问') })
+    await vi.advanceTimersByTimeAsync(800)
+    done.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send.mock.calls.map(([original]) => original)).toEqual(Array(4).fill({ headers }))
+    const stream = { id: expect.any(String), finish: false }
+    expect(send.mock.calls.map(([, body]) => body)).toMatchObject([
+      { msgtype: 'stream', stream: { ...stream, content: '正在处理' } },
+      {
+        msgtype: 'template_card',
+        template_card: { task_id: 'one', button_list: [{ key: 'stop' }] },
+      },
+      { msgtype: 'stream', stream: { ...stream, content: '最新进度' } },
+      { msgtype: 'stream', stream: { ...stream, finish: true, content: '完成' } },
+    ])
+    expect(warn).toHaveBeenCalledTimes(1)
+  } finally {
+    done.resolve()
+    close()
     vi.useRealTimers()
   }
 })

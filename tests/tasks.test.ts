@@ -325,7 +325,9 @@ function menuFixture(events: SessionWireEvent[]) {
 test('菜单按钮只对原任务生效，任务更换后旧卡不能停止、取回或重置新任务', async () => {
   const events: SessionWireEvent[] = [start, user]
   const { agent, bindings, cancellations, input, show, click } = menuFixture(events)
-  expect((await show('empty')).buttons.map(button => button.key)).toEqual(['help'])
+  const empty = await show('empty')
+  expect(empty.buttons.map(button => button.key)).toEqual(['help'])
+  expect(empty.detail).toContain('还没有任务')
   expect(bindings.get(input.conversation)).toBeUndefined()
   await bindings.put(input.conversation, task)
   const running = await show('running')

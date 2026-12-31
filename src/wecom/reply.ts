@@ -8,7 +8,13 @@ function limit(text: string) {
   return prefix + '\n\n（回复过长，完整内容请在 DSH 中查看。）'
 }
 
-// One in-flight update and one replaceable slot. Never queue deltas behind the final answer.
+interface Update {
+  text: string
+  finish: boolean
+  card?: ActionCard
+}
+
+// Serialize replies for one request. Keep the latest text even when a card is due.
 export function streamReply(
   send: (streamId: string, content: string, finish: boolean, card?: ActionCard) => Promise<unknown>,
   onError: () => void,
@@ -17,11 +23,10 @@ export function streamReply(
   const id = randomUUID()
   const deadline = receivedAt + replyWindowMs
   let done = false
-  let latest = ''
   let cardSent = false
-  let pendingCard: ActionCard | undefined
+  let attachment: Update | undefined
   let nextUpdate = 0
-  let pending: { text: string; finish: boolean } | undefined
+  let pending: Update | undefined
   let sending: Promise<void> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -34,14 +39,16 @@ export function streamReply(
   }
 
   function flush(): Promise<void> | undefined {
-    if (sending || !pending) return sending
+    const next = attachment ?? pending
+    if (sending || !next) return sending
     const now = Date.now()
     if (now >= deadline) {
+      attachment = undefined
       pending = undefined
       return
     }
     // A lone approval notice may be the last update for minutes.
-    if (!pending.finish && now < nextUpdate) {
+    if (!next.finish && !next.card && now < nextUpdate) {
       timer ??= setTimeout(() => {
         timer = undefined
         void flush()
@@ -50,13 +57,12 @@ export function streamReply(
     }
     clearTimeout(timer)
     timer = undefined
-    const { text, finish } = pending
-    pending = undefined
-    const card = pendingCard
-    pendingCard = undefined
+    const { text, finish, card } = next
+    if (attachment) attachment = undefined
+    else pending = undefined
     // Even a lost acknowledgement can mean the card has been delivered.
     if (card) cardSent = true
-    nextUpdate = now + 800
+    else nextUpdate = now + 800
     sending = deliver(text, finish, card).then(() => {
       sending = undefined
       return flush()
@@ -67,10 +73,8 @@ export function streamReply(
   function enqueue(text: string, finish: boolean, card?: ActionCard) {
     if (done || Date.now() >= deadline || !text.trim()) return sending
     done = finish
-    latest = text
-    // Preserve the button across coalesced drafts, drop it on completion.
-    if (!cardSent && (card || finish)) pendingCard = card
-    pending = { text, finish }
+    if (finish) attachment = undefined
+    pending = { text, finish, card: cardSent ? undefined : card }
     return flush()
   }
 
@@ -79,7 +83,9 @@ export function streamReply(
       void enqueue(text, false)
     },
     attach(card) {
-      if (!cardSent && !pendingCard) void enqueue(latest, false, card)
+      if (done || cardSent || attachment) return
+      attachment = { text: '', finish: false, card }
+      void flush()
     },
     async finish(text, card) {
       await enqueue(text, true, card)

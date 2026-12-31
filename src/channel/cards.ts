@@ -12,7 +12,7 @@ interface Ticket {
 
 const labels: Record<Action, string> = {
   '/help': '常用指令',
-  '/status': '刷新状态',
+  '/status': '查看进度',
   '/result': '查看结果',
   '/new': '新建会话',
   '/stop': '停止本次任务',
@@ -54,7 +54,7 @@ export class Cards {
     )
   }
 
-  task(conversation: string, task: TaskRef, phase: TaskPhase) {
+  task(conversation: string, task: TaskRef, phase: TaskPhase, status?: string): ActionCard {
     if (phase === 'completed')
       return this.issue(
         conversation,
@@ -63,21 +63,16 @@ export class Cards {
         ['/result', '/new'],
         task,
       )
-    if (phase === 'waiting')
-      return this.issue(
-        conversation,
-        '任务已进入队列',
-        '稍后可刷新状态，或发送「菜单」查看最新操作。',
-        ['/status'],
-        task,
-      )
-    return this.issue(
+    const running = phase === 'running'
+    const card = this.issue(
       conversation,
-      '任务正在处理',
-      '停止只影响本次任务，排队中的消息会继续处理。',
-      ['/status', '/stop'],
+      '本次任务操作',
+      running ? '停止仅影响本次任务，排队中的消息将继续处理。' : '可随时查看排队进度。',
+      running ? ['/status', '/stop'] : ['/status'],
       task,
     )
+    if (status) card.detail = '发卡时' + status
+    return card
   }
 
   take(conversation: string, id: string, key: string) {

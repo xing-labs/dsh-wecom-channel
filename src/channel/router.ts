@@ -160,17 +160,19 @@ export class Router implements Receiver {
         return reply.finish(menu ? help(this.commands.names()) : '当前控制请求过多，请稍后重试。')
       this.controls[pool]++
       try {
-        let card: ActionCard | undefined
+        let makeCard: ((status: string) => ActionCard) | undefined
         const response = await this.tasks.control(input, command, request, {
           target: click?.target,
           onStatus: menu
             ? (task, phase) => {
-                card = this.cards.task(conversation, task, phase)
+                makeCard = status => this.cards.task(conversation, task, phase, status)
               }
             : undefined,
         })
-        if (!signal.aborted)
-          await reply.finish(response, menu ? (card ?? this.cards.guide(conversation)) : undefined)
+        if (signal.aborted) return
+        if (!menu) return await reply.finish(response)
+        const card = makeCard?.(response) ?? { ...this.cards.guide(conversation), detail: response }
+        await reply.finish(response, card)
       } finally {
         this.controls[pool]--
       }

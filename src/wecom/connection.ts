@@ -10,11 +10,13 @@ import { streamReply } from './reply.ts'
 import type { ConnectionState } from '../status.ts'
 
 function buttons(card: ActionCard): TemplateCard {
+  const hint = '失效后请发送「菜单」获取新卡。'
   return {
     card_type: 'button_interaction',
     task_id: card.id,
-    source: { desc: '5 分钟内可操作一次' },
+    source: { desc: '5 分钟内仅可操作一次' },
     main_title: { title: card.title, desc: card.description },
+    sub_title_text: card.detail ? card.detail + '\n' + hint : hint,
     button_list: card.buttons.map(({ text, key }) => ({
       text,
       key,
@@ -30,7 +32,16 @@ function notice(event: Extract<Interaction, { kind: 'click' }>, text: string): T
   return {
     card_type: 'text_notice',
     task_id: event.cardId,
-    main_title: { title: event.key === 'help' ? '常用指令' : '操作结果' },
+    // WeCom rejects text notices without a card action (42045). Never link to a private session.
+    card_action: { type: 1, url: 'https://github.com/xing-labs/dsh-wecom-channel#readme' },
+    main_title: {
+      title:
+        event.key === 'help'
+          ? '常用指令'
+          : event.key === 'status'
+            ? '查询时的任务状态'
+            : '操作结果',
+    },
     sub_title_text: chars.length > 112 ? chars.slice(0, 112 - hint.length).join('') + hint : text,
   }
 }
@@ -77,19 +88,12 @@ export function connect(
     const message = parseMessage(frame.body)
     if (!message) return
     const original = { headers: { req_id: request } }
-    let streaming = false
     const reply = streamReply(
       async (id, content, finish, card) => {
         if (!online || signal.aborted) return
-        if (!finish || card) streaming = true
-        if (streaming)
-          await client.replyStreamWithCard(
-            original,
-            id,
-            content,
-            finish,
-            card ? { templateCard: buttons(card) } : undefined,
-          )
+        // A combined reply can be acknowledged while only its text is displayed.
+        // Both replies stay bound to the incoming request, including during a long task.
+        if (card) await client.replyTemplateCard(original, buttons(card))
         else await client.replyStream(original, id, content, finish)
       },
       () => {

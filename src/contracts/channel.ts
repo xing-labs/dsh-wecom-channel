@@ -24,6 +24,7 @@ export interface ActionCard {
   id: string
   title: string
   description: string
+  detail?: string
   buttons: readonly { text: string; key: string }[]
 }
 
