@@ -8,7 +8,7 @@ export type Config = ChannelConfig
 export type Fields = { [K in keyof Config]: Volatile<Config[K]> }
 
 export const Config = z.object({
-  enabled: z.boolean().default(false).description('启用企业微信长连接').volatile(),
+  enabled: z.boolean().default(false).description('启用机器人').volatile(),
   botId: z.string().default('').description('智能机器人 Bot ID').volatile(),
   botName: z.string().default('').description('群内 @ 前缀中的机器人显示名').volatile(),
   secretRef: z

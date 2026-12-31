@@ -208,13 +208,10 @@ function SettingsEditor({
   const secretDirty = Boolean(secret.trim())
   const pairing = state.writable && challenge?.revision === state.revision && challenge?.kind
   const disabled = saving || !state.writable || Boolean(pairing)
+  const needsCredentials =
+    !values.botId || values.botId !== current.botId || !configured || secretDirty
   const needsSetup =
-    !current.botId ||
-    !configured ||
-    secretDirty ||
-    values.botId !== current.botId ||
-    values.botName !== current.botName ||
-    fields.revision !== state.revision
+    needsCredentials || values.botName !== current.botName || fields.revision !== state.revision
   const automatic = fields.workspaceId === ''
   const selected = workspaces.find(item => item.workspaceId === fields.workspaceId)
   const missingSecret = fields.enabled && !configured && !(canEditSecret && secretDirty)
@@ -248,6 +245,16 @@ function SettingsEditor({
     draft !== undefined &&
     Object.keys(values).some(key => fields[key as keyof Values] !== original[key as keyof Values])
   const dirty = secretDirty || configDirty
+
+  function enableRequirement() {
+    if (fields.enabled) return
+    if (credential?.ref !== ref) return 'loading'
+    if (needsCredentials) return 'enableCredentials'
+    if (!values.allowedUsers.length) return 'enableMember'
+    if (!current.allowedUsers.length) return 'enableSave'
+  }
+  const requirement = enableRequirement()
+  const switchHint = fields.enabled !== current.enabled ? 'saveToApply' : requirement
 
   function edit(patch: Partial<Draft>) {
     setNotice(undefined)
@@ -341,11 +348,15 @@ function SettingsEditor({
           <Switch
             checked={fields.enabled}
             label={t('enabled')}
-            disabled={disabled}
+            disabled={disabled || requirement !== undefined}
+            describedBy={id + 'enableHint'}
             onChange={enabled => edit({ enabled })}
           />
         </div>
-        <p className={styles.hint}>{t('info')}</p>
+        <div id={id + 'enableHint'}>
+          {switchHint && <p className={styles.hint}>{t(switchHint)}</p>}
+          <p className={styles.hint}>{t('info')}</p>
+        </div>
       </div>
       <div className={styles.section}>
         <div className={styles.row}>

@@ -7,7 +7,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 export const zh = {
-  runtime: '当前连接',
+  runtime: '机器人状态',
   ready: '可用',
   invalid: '不可用',
   running: '执行中',
@@ -17,8 +17,8 @@ export const zh = {
   disabled: '已关闭',
   waiting: '等待宿主服务',
   connecting: '连接中',
-  online: '已连接',
-  offline: '已断开',
+  online: '在线',
+  offline: '离线',
   reconnecting: '重新连接中',
   conflict: '连接被其他实例占用',
   error: '异常',
@@ -35,7 +35,11 @@ export const zh = {
   modified: '已修改',
   readOnly: '当前配置为只读。',
   loading: '正在加载配置…',
-  enabled: '启用长连接',
+  enabled: '启用机器人',
+  enableCredentials: '请先在企微中创建并保存机器人，再在下方填写并保存 Bot ID 和 Bot Secret。',
+  enableMember: '请通过验证码配对或手动填写 UserID，添加并保存至少一名成员。',
+  enableSave: '请先保存成员名单，再启用机器人。',
+  saveToApply: '点击「保存配置」后，开关才会生效。',
   botId: 'Bot ID',
   botName: '机器人显示名',
   secret: 'Bot Secret',
@@ -62,10 +66,11 @@ export const zh = {
   pairTitle: '验证码配对',
   addMember: '添加成员',
   addGroup: '添加群聊',
-  pairSetup: '请先保存 Bot ID、Bot Secret 和显示名设置。首次配对可保持长连接关闭。',
+  pairSetup: '请先保存机器人凭据和已修改的显示名。首次配对无需启用机器人。',
   pairFirstMember: '添加群聊前，请先保存至少一名允许访问的成员。',
-  pairOnline: '复用当前连接。验证码 5 分钟内有效，仅可使用一次。',
-  pairTemporary: '配对时将临时连接机器人，仅接收配对码，完成、取消或 5 分钟后自动断开。',
+  pairOnline: '机器人在线时可直接配对，不影响正常对话。验证码 5 分钟内有效，仅可使用一次。',
+  pairTemporary:
+    '无需启用机器人。配对时会临时连接企微，仅接收配对码，完成、取消或 5 分钟后自动断开。',
   pairMemberHelp: '请让要添加的成员私聊机器人，发送下方命令。请勿将验证码发到群里。',
   pairGroupHelp:
     '请已获授权的成员在目标群里 @ 机器人，空一格后发送下方命令。若回调保留 @ 前缀，请先保存机器人显示名再配对。',
@@ -75,8 +80,10 @@ export const zh = {
   pairPrefixRequired: '群消息保留了 @ 前缀，请同时填写机器人显示名。',
   pairPrefixRemoved: '群消息已去掉 @ 前缀，请清空机器人显示名，避免普通群消息被忽略。',
   pairBusy: '已有配对正在进行，请先结束或等待过期。',
-  pairFailed: '配对失败，请检查机器人凭据和连接后重试。',
-  pairOffline: '请等待机器人连接成功后再试。',
+  pairFailed:
+    '配对失败。请确认已在企微端保存机器人，核对 Bot ID 和 Bot Secret，并检查 DSH 能否连接企微。',
+  pairUnavailable: '未能获取 DSH 的配对结果。请检查登录状态和网络连接后重试。',
+  pairOffline: '请等待机器人上线后重试。',
   pairDenied: '无法配对，请检查配置权限、已保存的机器人及成员名单。',
   pairExpired: '配对已过期或配置已更新，请重新发起。',
   pairAttempts: '验证码错误次数过多，请重新发起配对。',
@@ -95,7 +102,7 @@ export const zh = {
   failed: '保存失败，请检查权限与配置，刷新后重试。',
   unavailable: '请先启用插件，并使用有配置权限的账号。',
   wait: '正在保存…',
-  change: '更换密钥前请先关闭长连接并保存。',
+  change: '更换密钥前，请先关闭「启用机器人」并保存配置。',
   partial: '密钥已保存，其他配置保存失败，请刷新重试。',
   preset: '会话预设',
   limited: '受限对话（关闭工具）',
@@ -105,7 +112,7 @@ export const zh = {
   prefix: '仅在群消息保留 @ 前缀时填写。填写后只接受以「@显示名 」开头的群消息。',
 }
 export const en = {
-  runtime: 'Current connection',
+  runtime: 'Bot status',
   ready: 'Ready',
   invalid: 'Unavailable',
   running: 'Running',
@@ -134,7 +141,13 @@ export const en = {
   modified: 'Modified',
   readOnly: 'Settings are read-only.',
   loading: 'Loading settings…',
-  enabled: 'Enable connection',
+  enabled: 'Enable bot',
+  enableCredentials:
+    'Create and save the bot in WeCom, then enter and save the Bot ID and Bot Secret below.',
+  enableMember:
+    'Add and save at least one member using a pairing code or by entering a UserID manually.',
+  enableSave: 'Save the member list before enabling the bot.',
+  saveToApply: 'Click “Save settings” to apply this change.',
   botId: 'Bot ID',
   botName: 'Bot display name',
   secret: 'Bot Secret',
@@ -165,11 +178,12 @@ export const en = {
   addMember: 'Add member',
   addGroup: 'Add group',
   pairSetup:
-    'Save the bot ID, secret and any display name changes first. You can leave the connection disabled for initial pairing.',
+    'Save the bot ID, secret and any display name changes first. You can pair before enabling the bot.',
   pairFirstMember: 'Save at least one allowed member before adding a group.',
-  pairOnline: 'Uses the current connection. Each code works once and expires in 5 minutes.',
+  pairOnline:
+    'Pairing while the bot is online keeps chats running. Each code works once and expires in 5 minutes.',
   pairTemporary:
-    'A temporary connection accepts pairing codes only. It closes on success, cancellation or after 5 minutes.',
+    'You can pair without enabling the bot. A temporary connection accepts only pairing codes and closes on success, cancellation or after 5 minutes.',
   pairMemberHelp:
     'Ask the member to send this command directly to the bot. Keep the code out of group chats.',
   pairGroupHelp:
@@ -181,8 +195,11 @@ export const en = {
   pairPrefixRemoved:
     'Group messages omit the mention. Clear the bot display name so messages are accepted.',
   pairBusy: 'Another pairing is in progress. End it or wait for it to expire.',
-  pairFailed: 'Pairing failed. Check bot credentials and connection, then try again.',
-  pairOffline: 'Wait for the bot to connect and try again.',
+  pairFailed:
+    'Pairing failed. Make sure you saved the bot in WeCom, verify the Bot ID and Bot Secret, and check that DSH can reach WeCom.',
+  pairUnavailable:
+    'Could not get the pairing result from DSH. Check your sign-in status and network connection, then try again.',
+  pairOffline: 'Wait for the bot to come online and try again.',
   pairDenied: 'Check settings access, saved bot details and allowed members.',
   pairExpired: 'Pairing expired or settings changed. Start again.',
   pairAttempts: 'Too many incorrect codes. Start pairing again.',
@@ -201,7 +218,7 @@ export const en = {
   failed: 'Could not save. Check access and refresh to try again.',
   unavailable: 'Enable the plugin and sign in with permission to edit settings.',
   wait: 'Saving…',
-  change: 'Disable the connection and save before replacing the secret.',
+  change: 'Turn off “Enable bot” and save settings before replacing the secret.',
   partial: 'Secret saved. Refresh and try saving the settings again.',
   preset: 'Agent preset',
   limited: 'Restricted chat (no tools)',

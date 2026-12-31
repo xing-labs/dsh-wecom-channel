@@ -12,6 +12,7 @@ import type {
   SettingsFormProps,
   SettingsSecretField,
   SettingsValueField,
+  Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Settings, type SettingsInjected } from '../src/client/Settings.tsx'
 import { zh } from '../src/client/locales.ts'
@@ -42,18 +43,20 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', () => ({
     text,
     onEdit,
     disabled,
+    invalid,
   }: ComponentProps<typeof SettingsValueField>) =>
     label === zh.botId || label === zh.members || label === zh.groups
       ? h('input', {
           type: 'text',
           'aria-label': label,
+          'aria-invalid': invalid,
           disabled,
           value: text,
           onInput: (e: SyntheticEvent<HTMLInputElement>) => onEdit(e.currentTarget.value),
         })
       : null,
-  Switch: ({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) =>
-    h('input', { type: 'checkbox', checked, onChange: () => onChange(!checked) }),
+  Switch: ({ checked, disabled, onChange }: ComponentProps<typeof Switch>) =>
+    h('input', { type: 'checkbox', checked, disabled, onChange: () => onChange(!checked) }),
   Button: ({ children, disabled, onClick }: ComponentProps<'button'>) =>
     h('button', { type: 'button', disabled, onClick }, children),
   Menu: ({ items = [], selectedId, onSelect, search }: ComponentProps<typeof Menu>) =>
@@ -156,7 +159,14 @@ function formFixture() {
     save,
     writeSecret,
   } satisfies ComponentProps<typeof Settings>
-  return { props, current, workspaces, writeSecret, save, root, container }
+  const button = (label: string) => {
+    const value = Array.from(container.querySelectorAll('button')).find(
+      item => item.textContent === label,
+    )
+    assert(value)
+    return value
+  }
+  return { props, current, workspaces, writeSecret, save, root, container, button }
 }
 
 test('仅更换密钥时只写凭据，保存后清空输入并禁用保存按钮', async () => {
@@ -165,17 +175,22 @@ test('仅更换密钥时只写凭据，保存后清空输入并禁用保存按�
     await act(async () => root.render(h(Settings, props)))
     const input = container.querySelector<HTMLInputElement>('input[type=password]')
     const button = container.querySelector<HTMLButtonElement>('form > button')
-    assert(input && button)
+    const toggle = container.querySelector<HTMLInputElement>('input[type=checkbox]')
+    assert(input && button && toggle)
+    expect(toggle.disabled).toBe(true)
+    expect(container.textContent).toContain(zh.enableCredentials)
     await act(async () => {
       input.value = 'test-only'
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
+    expect(toggle.disabled).toBe(true)
     await act(async () => button.click())
     expect(writeSecret).toHaveBeenCalledWith('test-only', 7)
     expect(save).not.toHaveBeenCalled()
     expect(container.textContent).toContain(zh.saved)
     expect(input.value).toBe('')
     expect(button.disabled).toBe(true)
+    expect(toggle.disabled).toBe(false)
   } finally {
     await act(async () => root.unmount())
     vi.unstubAllGlobals()
@@ -258,17 +273,46 @@ test('显示通道状态，凭据已写入但配置保存失败时提示部分�
   }
 })
 
-test('配对结果须确认并保存，保留手填名单，未保存的成员不能发起群配对', async () => {
-  const { props, current, save, root, container } = formFixture()
+test('首次配对无需启用机器人，失败后可重试，分别提示企微端保存和 DSH 请求问题', async () => {
+  const { props, current, root, container, button } = formFixture()
   current.allowedUsers = []
-  save.mockReset().mockResolvedValue(true)
-  const button = (label: string) => {
-    const value = Array.from(container.querySelectorAll('button')).find(
-      item => item.textContent === label,
+  props.pair.mockImplementation(async ({ action }) =>
+    action === 'cancel' ? { state: 'cancelled' } : { state: 'failed' },
+  )
+  try {
+    await act(async () =>
+      root.render(
+        h(Settings, { ...props, describe: async () => ({ configured: true, writable: true }) }),
+      ),
     )
-    assert(value)
-    return value
+    const toggle = container.querySelector<HTMLInputElement>('input[type=checkbox]')
+    const members = container.querySelector<HTMLInputElement>('[aria-label="' + zh.members + '"]')
+    assert(toggle && members)
+    expect(toggle.disabled).toBe(true)
+    expect(members.getAttribute('aria-invalid')).toBe('false')
+    expect(container.textContent).toContain(zh.enableMember)
+    expect(button(zh.addGroup).disabled).toBe(true)
+    await act(async () => button(zh.addMember).click())
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('企微端保存机器人')
+    await act(async () => button(zh.close).click())
+    props.pair.mockRejectedValueOnce(new Error('transport failed'))
+    await act(async () => button(zh.addMember).click())
+    expect(container.querySelector('[role=alert]')?.textContent).toBe(zh.pairUnavailable)
+    expect(toggle.checked).toBe(false)
+    expect(members.value).toBe('')
+  } finally {
+    await act(async () => root.unmount())
+    vi.unstubAllGlobals()
   }
+})
+
+test('配对确认后保留手填名单，保存首名成员后才可启用机器人或发起群配对', async () => {
+  const { props, current, save, root, container, button } = formFixture()
+  current.allowedUsers = []
+  save.mockReset().mockImplementation(async values => {
+    Object.assign(current, values)
+    return true
+  })
   props.pair
     .mockResolvedValueOnce({ state: 'waiting', code: '123456', remainingMs: 300000 })
     .mockResolvedValueOnce({ state: 'matched', userId: 'new', prefixed: false })
@@ -280,12 +324,15 @@ test('配对结果须确认并保存，保留手填名单，未保存的成员�
       ),
     )
     const members = container.querySelector<HTMLInputElement>('[aria-label="' + zh.members + '"]')
-    assert(members)
+    const toggle = container.querySelector<HTMLInputElement>('input[type=checkbox]')
+    assert(members && toggle)
     await act(async () => {
       members.value = 'manual'
       members.dispatchEvent(new Event('input', { bubbles: true }))
     })
     expect(button(zh.addGroup).disabled).toBe(true)
+    expect(toggle.disabled).toBe(true)
+    expect(container.textContent).toContain(zh.enableSave)
     await act(async () => button(zh.addMember).click())
     expect(container.textContent).toContain('/bind 123456')
     expect(button(zh.save).disabled).toBe(true)
@@ -299,13 +346,36 @@ test('配对结果须确认并保存，保留手填名单，未保存的成员�
     expect(props.pair).toHaveBeenCalledWith({ action: 'poll', ticket }, 7)
     await act(async () => button(zh.pairConfirm).click())
     expect(members.value).toBe('manual, new')
+    expect(toggle.disabled).toBe(true)
     expect(button(zh.addGroup).disabled).toBe(true)
     expect(save).not.toHaveBeenCalled()
     await act(async () => button(zh.save).click())
     expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({ allowedUsers: ['manual', 'new'], allowedGroups: [] }),
+      expect.objectContaining({
+        enabled: false,
+        allowedUsers: ['manual', 'new'],
+        allowedGroups: [],
+      }),
       7,
     )
+    expect(toggle.disabled).toBe(false)
+    expect(button(zh.addGroup).disabled).toBe(false)
+    await act(async () => toggle.click())
+    expect(container.textContent).toContain(zh.saveToApply)
+    await act(async () => button(zh.save).click())
+    expect(current.enabled).toBe(true)
+    await act(async () => {
+      members.value = ' ， '
+      members.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(button(zh.save).disabled).toBe(true)
+    expect(toggle.disabled).toBe(false)
+    await act(async () => toggle.click())
+    expect(toggle.disabled).toBe(true)
+    expect(container.textContent).toContain(zh.saveToApply)
+    expect(container.textContent).not.toContain(zh.enableMember)
+    await act(async () => button(zh.save).click())
+    expect(current).toMatchObject({ enabled: false, allowedUsers: [] })
   } finally {
     await act(async () => root.unmount())
     vi.useRealTimers()

@@ -42,7 +42,7 @@ function registerSettings(ctx: Context) {
     async pair(request, revision) {
       if (request.action !== 'cancel' && !writableConfig(revision)) return { state: 'denied' }
       const result = await ctx.remote.wecomChannelStatus.pair(request)
-      if (!result.ok) return { state: 'failed' }
+      if (!result.ok) return { state: 'unavailable' }
       return request.action === 'cancel' || writableConfig(revision)
         ? result.value
         : { state: 'denied' }
