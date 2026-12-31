@@ -20,12 +20,14 @@ export interface Bindings {
   remove(key: string): Promise<void>
 }
 
+export type TaskOutcome = 'completed' | 'stopped' | 'interrupted' | 'failed' | 'ended'
+
 export interface TurnState {
   readonly cursor: number
   readonly owned: boolean
   readonly admitted: boolean
   readonly foreign: boolean
-  readonly end?: string
+  readonly end?: TaskOutcome
   describe(result?: boolean): string
 }
 

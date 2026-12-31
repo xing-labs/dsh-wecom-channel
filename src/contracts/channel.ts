@@ -1,5 +1,5 @@
 import type { RequestContext } from './request.ts'
-import type { TaskRef } from './session.ts'
+import type { TaskOutcome, TaskRef } from './session.ts'
 
 /** Validated transport fields, before any channel authorization. */
 interface MessageIdentity {
@@ -70,7 +70,7 @@ export interface CommandRegistrar {
 }
 
 export type Control = '/status' | '/result' | '/stop' | '/new'
-export type TaskPhase = 'running' | 'completed' | 'waiting'
+export type TaskPhase = 'running' | 'waiting' | TaskOutcome
 
 export interface ControlOptions {
   target?: TaskRef

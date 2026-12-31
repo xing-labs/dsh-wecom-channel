@@ -319,8 +319,36 @@ function menuFixture(events: SessionWireEvent[]) {
     )
     return finish.mock.calls.at(-1)?.[0]
   }
-  return { ...setup, input, show, click, finish }
+  const send = (text: string) =>
+    router.receive({ ...identity, text, messageId: text }, { finish, progress() {} })
+  return { ...setup, input, show, click, finish, send }
 }
+
+test('新任务执行时旧卡的新建会话按钮只提示刷新菜单，手动 /new 仍提示忙碌', async () => {
+  const { tasks, api, agent, bindings, input, show, send, click, finish, cancellations } =
+    menuFixture([start, user, assistant, end])
+  agent.status = 'idle'
+  await bindings.put(input.conversation, task)
+  const old = await show('old')
+  api.prompt = async () => ({ accepted: true })
+  const gate = Promise.withResolvers<undefined>()
+  vi.spyOn(tasks.gateway, 'follow').mockReturnValueOnce(gate.promise)
+  const job = send('新任务')
+  try {
+    await setImmediate()
+    const next = bindings.get(input.conversation)
+    assert.isDefined(next)
+    expect(next.requestId).not.toBe(task.requestId)
+    expect(await click(old.id, 'new')).toBe('任务已变化，未切换会话。请发送「菜单」查看最新状态。')
+    await send('/new')
+    expect(finish.mock.calls.at(-1)?.[0]).toContain('任务仍在执行或排队')
+    expect(bindings.get(input.conversation)).toEqual(next)
+    expect(cancellations).toHaveLength(0)
+  } finally {
+    gate.resolve(undefined)
+    await job
+  }
+})
 
 test('菜单按钮只对原任务生效，任务更换后旧卡不能停止、取回或重置新任务', async () => {
   const events: SessionWireEvent[] = [start, user]
@@ -334,7 +362,7 @@ test('菜单按钮只对原任务生效，任务更换后旧卡不能停止、�
   expect(running.buttons.map(button => button.key)).toEqual(['status', 'stop'])
   const next = { ...task, requestId: 'next' }
   await bindings.put(input.conversation, next)
-  expect(await click(running.id, 'stop')).toContain('任务已变化')
+  expect(await click(running.id, 'stop')).toContain('任务已变化，未停止当前任务')
   expect(cancellations).toHaveLength(0)
   await bindings.put(input.conversation, task)
   events.push(assistant, end)
@@ -353,6 +381,59 @@ test('菜单按钮只对原任务生效，任务更换后旧卡不能停止、�
   const reset = await show('reset')
   expect(await click(reset.id, 'new')).toContain('已切换到新会话')
   expect(bindings.get(input.conversation)).toBeUndefined()
+})
+
+test.each([
+  ['completed', '任务已完成', '已完成，无需停止'],
+  ['aborted', '任务已停止', '已停止，无需重复操作'],
+  ['interrupted', '任务已中断', '已中断，无需停止'],
+  ['error', '任务执行失败', '执行失败，无需停止'],
+  ['unknown', '任务已结束', '已结束，无需停止'],
+])('任务以 %s 结束后，菜单和原停止按钮反映实际状态，不再取消', async (kind, title, feedback) => {
+  const events: SessionWireEvent[] = [start, user]
+  const { agent, bindings, cancellations, input, show, click } = menuFixture(events)
+  await bindings.put(input.conversation, task)
+  const card = await show('running')
+  events.push(assistant, { ...end, data: { turn: 3, reason: { kind } } })
+  agent.status = 'idle'
+  agent.session.seq = end.seq + 1
+  expect(await click(card.id, 'stop')).toContain(feedback)
+  expect(cancellations).toHaveLength(0)
+  expect(await show('ended')).toMatchObject({
+    title,
+    buttons: [{ key: 'result' }, { key: 'new' }],
+  })
+})
+
+test('发新卡后仍可提示旧卡过期，满半小时忽略点击，过期的新建会话按钮不能重置绑定', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    const { agent, api, bindings, input, show, click, finish } = menuFixture([
+      start,
+      user,
+      assistant,
+      end,
+    ])
+    agent.status = 'idle'
+    await bindings.put(input.conversation, task)
+    const expired = await show('expired')
+    const forgotten = await show('forgotten')
+    const initial = Date.now()
+    vi.setSystemTime(initial + 24 * 60_000)
+    const fresh = await show('fresh')
+    const history = vi.spyOn(api, 'events')
+    finish.mockClear()
+    expect(await click(expired.id, 'new')).toContain('卡片已过期')
+    expect(history).not.toHaveBeenCalled()
+    expect(bindings.get(input.conversation)).toEqual(task)
+    expect(await click(fresh.id, 'result')).toBe('answer')
+    vi.setSystemTime(initial + 30 * 60_000)
+    finish.mockClear()
+    await click(forgotten.id, 'result')
+    expect(finish).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('按钮查询历史期间断线或超时，不再执行停止操作', async () => {

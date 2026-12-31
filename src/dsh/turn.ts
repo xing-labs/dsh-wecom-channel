@@ -7,10 +7,25 @@ import {
   expandAssistantStream,
   type AssistantStreamRecord,
 } from '@deepseek-ai/dsh-llm/assistant-stream'
-import type { TaskRef, TurnState } from '../contracts/session.ts'
+import type { TaskOutcome, TaskRef, TurnState } from '../contracts/session.ts'
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+}
+
+function outcome(kind: unknown): TaskOutcome {
+  switch (kind) {
+    case 'completed':
+    case 'interrupted':
+      return kind
+    case 'aborted':
+      return 'stopped'
+    case 'error':
+      return 'failed'
+    default:
+      // DSH allows plugins to extend the set of terminal reasons.
+      return 'ended'
+  }
 }
 
 function visibleText(message: unknown) {
@@ -53,7 +68,7 @@ export class Turn implements TurnState {
   number?: number
   admitted = false
   foreign = false
-  end?: string
+  end?: TaskOutcome
   answer = ''
   private readonly approvals = new Set<string>()
   private unnamedApprovals = 0
@@ -127,7 +142,7 @@ export class Turn implements TurnState {
         else if (this.unnamedApprovals) this.unnamedApprovals--
         break
       case 'turn/end':
-        if (this.number === data.turn) this.end = String(object(data.reason).kind)
+        if (this.number === data.turn) this.end = outcome(object(data.reason).kind)
         break
     }
   }
@@ -186,7 +201,7 @@ export class Turn implements TurnState {
   describe(result = false) {
     if (this.foreign) return '会话已发生其他操作，无法确认任务归属。请用 /new 新建会话。'
     if (!this.end) return this.pending ? '等待在 DSH 中确认。' : '任务正在执行。'
-    if (this.end === 'aborted') return '任务已停止。'
+    if (this.end === 'stopped') return '任务已停止。'
     if (this.end === 'interrupted') return '任务已中断。'
     if (this.end !== 'completed' || !this.owned) return '任务未成功完成，请在 DSH 中查看。'
     if (!result) return '任务已完成。发送 /result 查看结果。'

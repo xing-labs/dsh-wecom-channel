@@ -8,12 +8,19 @@ import type {
   TaskHandler,
 } from '../contracts/channel.ts'
 import type { RequestContext } from '../contracts/request.ts'
-import type { Bindings, SessionGateway, TaskRef } from '../contracts/session.ts'
+import type { Bindings, SessionGateway, TaskOutcome, TaskRef } from '../contracts/session.ts'
 import { SessionService, unavailable, uncertain } from './sessions.ts'
 
 const expired = '任务仍可在 DSH 中查看。请稍后发送 /status 或 /result 查询。'
 const notSubmitted = '处理窗口已过，未提交任务，请重新发送。'
 const stale = '任务已变化，本次操作未执行。请发送「菜单」查看最新状态。'
+const stopFeedback: Record<TaskOutcome, string> = {
+  completed: '本次任务已完成，无需停止。发送「查看结果」可获取回复。',
+  stopped: '本次任务已停止，无需重复操作。',
+  interrupted: '本次任务已中断，无需停止。',
+  failed: '本次任务执行失败，无需停止。请在 DSH 中查看详情。',
+  ended: '本次任务已结束，无需停止。',
+}
 
 export class TaskService implements TaskHandler {
   private readonly sessions: SessionService
@@ -33,7 +40,10 @@ export class TaskService implements TaskHandler {
   ): Promise<string> {
     try {
       request.check()
-      if (target && !this.bindings.matches(key, target)) return stale
+      if (target && !this.bindings.matches(key, target))
+        return command === '/stop'
+          ? '任务已变化，未停止当前任务。请发送「菜单」查看最新状态。'
+          : stale
       if (command === '/new' && !target) return await this.sessions.reset(key, request)
       const lookup = await this.sessions.lookup(key, request)
       if (typeof lookup === 'string') return lookup
@@ -54,12 +64,12 @@ export class TaskService implements TaskHandler {
         return await this.sessions.reset(key, request, turn.cursor)
       }
       if (command === '/stop') {
-        if (!turn.owned || turn.end || !this.gateway.cancel(sessionId, turn.cursor, request))
+        if (turn.owned && turn.end) return stopFeedback[turn.end]
+        if (!turn.owned || !this.gateway.cancel(sessionId, turn.cursor, request))
           return '没有可以安全停止的当前任务。请发送「查看进度」确认状态。'
         return '已请求停止当前任务。'
       }
-      if (turn.owned && turn.end && !state.running && !state.queued)
-        onStatus?.(binding, 'completed')
+      if (turn.owned && turn.end && !state.running && !state.queued) onStatus?.(binding, turn.end)
       else if (turn.owned && !turn.end && state.running) onStatus?.(binding, 'running')
       else if (!turn.end && state.requestQueued) {
         onStatus?.(binding, 'waiting')

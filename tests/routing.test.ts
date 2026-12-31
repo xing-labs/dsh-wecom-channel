@@ -328,8 +328,8 @@ test('私聊欢迎、群任务菜单与按钮仅回复原请求，冒用、伪�
       },
     })
     const id = (menu as { template_card: { task_id: string } }).template_card.task_id
-    const press = (msgid: string, userid: string, key: string, chatid = 'team') => {
-      const action = { event_key: key, task_id: id }
+    const press = (msgid: string, userid: string, key: string, chatid = 'team', cardId = id) => {
+      const action = { event_key: key, task_id: cardId }
       const event = {
         eventtype: EventType.TemplateCardEvent,
         ...(msgid === 'ok' ? { template_card_event: action } : action),
@@ -373,7 +373,36 @@ test('私聊欢迎、群任务菜单与按钮仅回复原请求，冒用、伪�
     expect(parseInteraction(flat)).toMatchObject({ kind: 'click', key: 'status', cardId: id })
     expect(parseInteraction({ ...flat, chattype: 'group' })).toBeUndefined()
     expect(parseInteraction({ ...flat, event: { ...flat.event, task_id: '' } })).toBeUndefined()
+
+    // A late callback may update the sender's original card, never the group or an earlier result.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    client.emit('message.text', { headers, body: frame('second', '@助手 菜单') })
+    await router.drain()
+    const second = reply.mock.calls.at(-1)?.[1] as { template_card: { task_id: string } }
+    const expired = second.template_card.task_id
+    vi.setSystemTime(Date.now() + 300_000)
+    reply.mockClear()
+    control.mockClear()
+    press('used', 'a', 'stop')
+    press('late', 'a', 'stop', 'team', expired)
+    press('retry', 'a', 'stop', 'team', expired)
+    await router.drain()
+    expect(control).not.toHaveBeenCalled()
+    expect(reply).toHaveBeenCalledExactlyOnceWith(
+      { headers: { req_id: 'late' } },
+      {
+        response_type: 'update_template_card',
+        userids: ['a'],
+        template_card: expect.objectContaining({
+          task_id: expired,
+          card_type: 'text_notice',
+          sub_title_text: '卡片已过期，请发送「菜单」获取新卡。',
+        }),
+      },
+      WsCmd.RESPONSE_UPDATE,
+    )
   } finally {
+    vi.useRealTimers()
     close()
   }
 })
@@ -414,7 +443,7 @@ test('同一会话排队，其他成员独立执行，停止和查询可以在�
   expect(calls.at(-1)).toBe('second')
 })
 
-test('受理十秒后只附一次操作卡片，保留最新进度，短任务不附卡片，过期点击无效', async () => {
+test('长任务十秒后只附一次操作卡，保留最新进度，短任务不附卡，过期点击只提示一次', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   const finish = Promise.withResolvers<string>()
   const task = { requestId: 'long', sessionId: 'session', afterSeq: 1 }
@@ -465,13 +494,19 @@ test('受理十秒后只附一次操作卡片，保留最新进度，短任务�
     await vi.advanceTimersByTimeAsync(300_000)
     expect(sent.filter(frame => frame.card)).toHaveLength(1)
     const respond = vi.fn<Reply['finish']>().mockResolvedValue(undefined)
-    await router.interact(
-      { ...message('old', 'click'), kind: 'click', key: 'stop', cardId: latest.card.id },
-      respond,
-      Date.now(),
-      controller.signal,
-    )
+    const cardId = latest.card.id
+    const click = (id: string, member = 'a', key = 'stop') =>
+      router.interact(
+        { ...message(id, 'click', member), kind: 'click', key, cardId },
+        respond,
+        Date.now(),
+        controller.signal,
+      )
+    await click('other', 'b')
+    await click('forged', 'a', 'new')
     expect(respond).not.toHaveBeenCalled()
+    await Promise.all([click('old'), click('again', 'a', 'status')])
+    expect(respond).toHaveBeenCalledExactlyOnceWith('卡片已过期，请发送「菜单」获取新卡。')
     expect(control).not.toHaveBeenCalled()
   } finally {
     finish.resolve('final')

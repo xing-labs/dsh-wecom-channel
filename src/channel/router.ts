@@ -122,6 +122,16 @@ export class Router implements Receiver {
     const click =
       event?.kind === 'click' ? this.cards.take(conversation, event.cardId, event.key) : undefined
     if (event?.kind === 'click' && !click) return
+    // The click has its own response window. An expired card grants no command.
+    if (click === 'expired')
+      return this.notifyOnce(
+        input,
+        reply,
+        receivedAt,
+        signal,
+        '卡片已过期，请发送「菜单」获取新卡。',
+        receivedAt + 4000,
+      )
     const menu = text.trim() === '菜单' && reply.attach !== undefined
     const command = event ? (click?.command ?? '/help') : menu ? '/status' : commandOf(text)
     // Reserve a second for replying to the original five-second event.
@@ -179,7 +189,11 @@ export class Router implements Receiver {
       return
     }
     if (command === '/new' && this.queue.has(conversation))
-      return reply.finish('任务仍在执行或排队。请等待完成，或发送「停止任务」停止当前任务。')
+      return reply.finish(
+        click
+          ? '任务已变化，未切换会话。请发送「菜单」查看最新状态。'
+          : '任务仍在执行或排队。请等待完成，或发送「停止任务」停止当前任务。',
+      )
     if (command && command !== '/new' && !dispatch)
       return reply.finish('未知命令。发送「菜单」查看当前操作，或发送 /help 查看全部指令。')
 
