@@ -16,17 +16,17 @@ pnpm run build
 dsh plugin --profile web add "$PWD"
 ```
 
-**从 npm 安装**，默认安装最新正式版。指定版本可在包名后加 `@0.1.1`，试用预发布版可加 `@next`。
+**从 npm 安装**，默认安装最新正式版。指定版本可在包名后加 `@0.1.2`，试用预发布版可加 `@next`。
 
 ```sh
 dsh plugin --profile web add @xing-labs/dsh-wecom-channel
 ```
 
-**从 GitHub Release 安装**，下载同一版本的 `.tgz` 和 `.tgz.sha256`，在下载目录校验后安装。以下以 0.1.1 为例，也适用于本地打包的产物。
+**从 GitHub Release 安装**，下载同一版本的 `.tgz` 和 `.tgz.sha256`，在下载目录校验后安装。以下以 0.1.2 为例，也适用于本地打包的产物。
 
 ```sh
-shasum -a 256 -c xing-labs-dsh-wecom-channel-0.1.1.tgz.sha256 &&
-  dsh plugin --profile web add "$PWD/xing-labs-dsh-wecom-channel-0.1.1.tgz"
+shasum -a 256 -c xing-labs-dsh-wecom-channel-0.1.2.tgz.sha256 &&
+  dsh plugin --profile web add "$PWD/xing-labs-dsh-wecom-channel-0.1.2.tgz"
 ```
 
 重启使用 `web` 配置的 DSH，在「插件 → 企业微信会话」中设置。**机器人默认关闭，首次配对无需启用机器人。**
@@ -218,7 +218,7 @@ DSH 的开发依赖、宿主依赖和 `engines.dsh` 按同一版本升级。存�
 
 | 版本示例     | npm 标签 | GitHub Release         |
 | ------------ | -------- | ---------------------- |
-| `0.1.1`      | `latest` | `v0.1.1` 正式版        |
+| `0.1.2`      | `latest` | `v0.1.2` 正式版        |
 | `0.2.0-rc.1` | `next`   | `v0.2.0-rc.1` 预发布版 |
 
 正式发布会检查版本顺序和重复标签。若 npm 已成功而 GitHub Release 失败，先检查是否已有标签或草稿。没有时可重跑失败的作业，工作流仅在 npm 上同版本安装包的完整性校验一致时跳过上传。若已有标签或草稿，请核对目标提交并补全对应的 Release。
