@@ -107,9 +107,8 @@ jobs:
             echo "::error::标签 $TAG 已存在。"
             exit 1
           fi
-      - name: Publish to npm
+      - name: Publish to npm via OIDC
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           INTEGRITY: ${{ needs.build.outputs.integrity }}
         run: |
           # A failed GitHub Release can be retried only with the same npm tarball.
