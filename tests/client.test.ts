@@ -57,7 +57,7 @@ test('DSH 能加载客户端产物，复用宿主组件并注册设置页和样�
   const set = vi.fn<() => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true })
   const mutate = vi.fn<() => Promise<boolean>>().mockResolvedValue(true)
   const pair = vi
-    .fn<() => Promise<{ ok: boolean; value: { state: string } }>>()
+    .fn<() => Promise<{ ok: true; value: { state: string } } | { ok: false }>>()
     .mockResolvedValue({ ok: true, value: { state: 'cancelled' } })
   const state = {
     status: 'ready',
@@ -112,4 +112,7 @@ test('DSH 能加载客户端产物，复用宿主组件并注册设置页和样�
   expect(pair).toHaveBeenCalledTimes(2)
   expect(await form.save(state.value, 8)).toBe(false)
   expect(mutate).not.toHaveBeenCalled()
+  state.writable = true
+  pair.mockResolvedValueOnce({ ok: false })
+  expect(await form.pair({ action: 'member', ticket }, 8)).toEqual({ state: 'unavailable' })
 })

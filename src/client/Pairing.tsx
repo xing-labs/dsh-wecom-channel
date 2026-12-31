@@ -5,7 +5,8 @@ import type { PairRequest, PairResult } from '../status.ts'
 import styles from './Settings.module.css'
 
 export type PairKind = 'member' | 'group'
-export type PairCall = (request: PairRequest, revision: number | undefined) => Promise<PairResult>
+type PairResponse = PairResult | { state: 'unavailable' }
+export type PairCall = (request: PairRequest, revision: number | undefined) => Promise<PairResponse>
 
 type Props = PropsLocale<'wecomChannel'> & {
   kind: PairKind
@@ -20,6 +21,7 @@ type Props = PropsLocale<'wecomChannel'> & {
 const problems = {
   busy: 'pairBusy',
   failed: 'pairFailed',
+  unavailable: 'pairUnavailable',
   denied: 'pairDenied',
   expired: 'pairExpired',
   offline: 'pairOffline',
@@ -28,7 +30,7 @@ const problems = {
 } as const
 
 export function Pairing({ t, pair, kind, revision, botName, existing, onConfirm, onClose }: Props) {
-  const [result, setResult] = useState<PairResult>()
+  const [result, setResult] = useState<PairResponse>()
   const [copied, setCopied] = useState<boolean>()
   useEffect(() => {
     const ticket = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte =>
@@ -40,7 +42,7 @@ export function Pairing({ t, pair, kind, revision, botName, existing, onConfirm,
     async function update(action: PairRequest['action']) {
       if (!active) return
       const next = await pair({ action, ticket }, revision).catch(
-        () => ({ state: 'failed' }) as const,
+        () => ({ state: 'unavailable' }) as const,
       )
       if (!active) {
         if ('code' in next) cancel()
