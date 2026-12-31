@@ -37,6 +37,8 @@ export interface Incoming {
 }
 
 export interface Reply {
+  /** Business commands have their own lifetime and no DSH result to retrieve. */
+  bindCommand?(signal: AbortSignal): void
   progress(text: string): void
   attach?(card: ActionCard): void
   finish(text: string, card?: ActionCard): Promise<void>

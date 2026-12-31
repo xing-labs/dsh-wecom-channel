@@ -2,10 +2,16 @@ import { randomUUID } from 'node:crypto'
 import { replyWindowMs } from '../contracts/request.ts'
 import type { ActionCard, Reply } from '../contracts/channel.ts'
 
-function limit(text: string) {
+type ReplySource = 'task' | 'command'
+
+function limit(text: string, source: ReplySource) {
   if (Buffer.byteLength(text) <= 20_000) return text
-  const prefix = new TextDecoder().decode(Buffer.from(text).subarray(0, 19_900), { stream: true })
-  return prefix + '\n\n（回复过长，完整内容请在 DSH 中查看。）'
+  const hint =
+    source === 'command'
+      ? '\n\n（回复过长，完整内容请在业务系统中查看。）'
+      : '\n\n（回复过长，完整内容请在 DSH 中查看。）'
+  const prefix = Buffer.from(text).subarray(0, 20_000 - Buffer.byteLength(hint))
+  return new TextDecoder().decode(prefix, { stream: true }) + hint
 }
 
 interface Update {
@@ -17,11 +23,12 @@ interface Update {
 // Serialize replies for one request. Keep the latest text even when a card is due.
 export function streamReply(
   send: (streamId: string, content: string, finish: boolean, card?: ActionCard) => Promise<unknown>,
-  onError: () => void,
+  onError: (source: ReplySource) => void,
   receivedAt = Date.now(),
 ): Reply {
   const id = randomUUID()
   const deadline = receivedAt + replyWindowMs
+  let source: ReplySource = 'task'
   let done = false
   let cardSent = false
   let attachment: Update | undefined
@@ -32,9 +39,9 @@ export function streamReply(
 
   async function deliver(text: string, finish: boolean, card?: ActionCard) {
     try {
-      await send(id, limit(text), finish, card)
+      await send(id, limit(text, source), finish, card)
     } catch {
-      onError()
+      onError(source)
     }
   }
 
@@ -79,6 +86,20 @@ export function streamReply(
   }
 
   return {
+    bindCommand(signal) {
+      source = 'command'
+      // A progress update may be waiting for either the timer or a previous
+      // acknowledgement. Keep a final reply already accepted by finish().
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer)
+          timer = undefined
+          if (!pending?.finish) pending = undefined
+        },
+        { once: true },
+      )
+    },
     progress(text) {
       void enqueue(text, false)
     },

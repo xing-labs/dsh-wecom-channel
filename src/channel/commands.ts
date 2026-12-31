@@ -53,6 +53,7 @@ function executor(command: string, handler: CommandHandler, owner: AbortSignal):
     const parent = AbortSignal.any([request.signal, owner])
     const deadline = Math.min(request.deadline, Date.now() + commandTimeoutMs)
     using execution = new RequestContext(request.requestId, parent, request.receivedAt, deadline)
+    reply.bindCommand?.(execution.signal)
     let answered = false
     const event: CommandEvent = {
       requestId: request.requestId,
@@ -72,10 +73,13 @@ function executor(command: string, handler: CommandHandler, owner: AbortSignal):
     }
     try {
       await execution.wait(async () => handler(event))
-    } catch (error) {
+    } catch {
       if (answered || owner.aborted || request.interruption === 'shutdown') return
-      if (execution.active) throw error
-      return reply.finish('命令处理超时，请检查业务系统中的执行结果。')
+      return reply.finish(
+        execution.active
+          ? '业务命令处理失败，请先在业务系统中核实执行结果，避免重复操作。'
+          : '命令处理超时，请检查业务系统中的执行结果。',
+      )
     }
     if (!answered && execution.active) return reply.finish('命令已处理。')
   }

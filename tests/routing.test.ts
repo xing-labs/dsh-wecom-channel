@@ -202,6 +202,60 @@ test('并发重投和重启重投都只执行一次，命令、未知命令和�
   ])
 })
 
+test('业务命令异常、截断和回执丢失均指向业务系统，普通任务仍可查 DSH 结果', async () => {
+  const client = createClient('bot', 'test-only')
+  vi.spyOn(client, 'connect').mockReturnValue(client)
+  vi.spyOn(client, 'disconnect').mockImplementation(() => {})
+  const send = vi.spyOn(client, 'replyStream').mockRejectedValue(new Error('missing ack'))
+  const warn = vi.fn<(message: string) => void>()
+  const commands = createCommandRegistry()
+  const long = '日报'.repeat(5000)
+  commands.register('/日报', async event => {
+    if (!event.args) throw new Error('private error')
+    event.progress(long)
+    await event.reply(long)
+  })
+  const tasks = { run: vi.fn<TaskHandler['run']>(), control: vi.fn<TaskHandler['control']>() }
+  const router = new Router(config, storage(), tasks, commands, new AbortController().signal)
+  const close = connect(client, router, () => {}, warn)
+  const receive = async (id: string, text: string) => {
+    client.emit('message.text', { headers: { req_id: id }, body: frame(id, '@助手 ' + text) })
+    await router.drain()
+  }
+  try {
+    client.emit('authenticated')
+    await receive('failed', '/日报')
+    await receive('failed', '/日报')
+    await receive('long', '/日报 今天')
+    expect(tasks.run).not.toHaveBeenCalled()
+    expect(tasks.control).not.toHaveBeenCalled()
+    expect(
+      send.mock.calls.map(([original, , , finish]) => [original.headers.req_id, finish]),
+    ).toEqual([
+      ['failed', true],
+      ['long', false],
+      ['long', true],
+    ])
+    expect(send.mock.calls[0][2]).toBe(
+      '业务命令处理失败，请先在业务系统中核实执行结果，避免重复操作。',
+    )
+    for (const [, , text] of send.mock.calls.slice(1)) {
+      expect(Buffer.byteLength(text)).toBeLessThanOrEqual(20_000)
+      expect(text).not.toContain('�')
+      expect(text).toContain('完整内容请在业务系统中查看')
+    }
+    expect(warn.mock.calls.flat()).toEqual(
+      Array(3).fill('业务命令回复未送达，请在业务系统中核实执行结果。'),
+    )
+    tasks.control.mockResolvedValue(long)
+    await receive('task', '/result')
+    expect(send.mock.calls.at(-1)?.[2]).toContain('完整内容请在 DSH 中查看')
+    expect(warn).toHaveBeenLastCalledWith('回复未送达，用户可通过 /result 查询。')
+  } finally {
+    close()
+  }
+})
+
 test('中文快捷指令只匹配完整消息，帮助保留业务命令，普通提问仍进入模型', async () => {
   const commands = createCommandRegistry()
   commands.register('/日报', async () => {})
@@ -755,6 +809,48 @@ test('业务命令超时或热重载后立即结束等待，丢弃迟到的回�
       pending.resolve()
       await setImmediate()
       expect(replies).toEqual(unload ? [] : ['命令处理超时，请检查业务系统中的执行结果。'])
+    }
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('注销业务命令会清理限频或等待上一条回执的进度', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  try {
+    for (const blocked of [false, true]) {
+      const commands = createCommandRegistry()
+      const router = new Router(
+        config,
+        storage(),
+        { run: unexpectedTask, control: unexpectedTask },
+        commands,
+        new AbortController().signal,
+      )
+      const ack = Promise.withResolvers<void>()
+      const pending = Promise.withResolvers<void>()
+      const frames: string[] = []
+      const reply = streamReply(
+        async (_, text) => {
+          frames.push(text)
+          if (blocked) await ack.promise
+        },
+        () => {},
+      )
+      const unregister = commands.register('/wait', async event => {
+        event.progress('已送出')
+        event.progress('待发送')
+        await pending.promise
+      })
+      const job = router.receive(message('1', '@助手 /wait'), reply)
+      await vi.advanceTimersByTimeAsync(100)
+      unregister()
+      await job
+      expect(vi.getTimerCount()).toBe(0)
+      ack.resolve()
+      pending.resolve()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(frames).toEqual(['已送出'])
     }
   } finally {
     vi.useRealTimers()

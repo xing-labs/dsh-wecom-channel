@@ -96,8 +96,9 @@ export function connect(
         if (card) await client.replyTemplateCard(original, buttons(card))
         else await client.replyStream(original, id, content, finish)
       },
-      () => {
-        if ('unsupported' in message) warn('消息类型提示未送达。')
+      source => {
+        if (source === 'command') warn('业务命令回复未送达，请在业务系统中核实执行结果。')
+        else if ('unsupported' in message) warn('消息类型提示未送达。')
         else warn('回复未送达，用户可通过 /result 查询。')
       },
       receivedAt,
