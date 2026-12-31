@@ -1,5 +1,5 @@
 import { z as schema } from 'zod'
-import type { Interaction, TextMessage } from '../contracts/channel.ts'
+import type { Interaction, Message } from '../contracts/channel.ts'
 
 const id = schema.string().trim().min(1)
 const envelope = schema.object({
@@ -9,22 +9,43 @@ const envelope = schema.object({
   chatid: schema.string().trim().optional(),
   from: schema.object({ userid: id }),
 })
-const inbound = envelope.extend({
-  msgtype: schema.literal('text'),
-  text: schema.object({ content: schema.string().trim().min(1) }),
-})
+const media = schema.object({ url: schema.string().trim().min(1) })
+const content = schema.object({ content: schema.string() })
+const mixedItem = schema.discriminatedUnion('msgtype', [
+  schema.object({ msgtype: schema.literal('text'), text: content }),
+  schema.object({ msgtype: schema.literal('image'), image: media }),
+])
+const inbound = schema.discriminatedUnion('msgtype', [
+  envelope.extend({
+    msgtype: schema.literal('text'),
+    text: schema.object({ content: schema.string().trim().min(1) }),
+  }),
+  envelope.extend({ msgtype: schema.literal('image'), image: media }),
+  envelope.extend({ msgtype: schema.literal('voice'), voice: content }),
+  envelope.extend({ msgtype: schema.literal('file'), file: media }),
+  envelope.extend({ msgtype: schema.literal('video'), video: media }),
+  envelope.extend({
+    msgtype: schema.literal('mixed'),
+    mixed: schema.object({ msg_item: schema.array(mixedItem).min(1) }),
+  }),
+])
 
-export function parseMessage(body: unknown): TextMessage | undefined {
+export function parseMessage(body: unknown): Message | undefined {
   const message = inbound.safeParse(body).data
   if (!message || (message.chattype === 'group' && !message.chatid)) return
-  return {
+  const identity = {
     botId: message.aibotid,
     messageId: message.msgid,
     chatType: message.chattype,
     groupId: message.chattype === 'group' ? message.chatid : undefined,
     userId: message.from.userid,
-    text: message.text.content,
   }
+  if (message.msgtype === 'text') return { ...identity, text: message.text.content }
+  // Only a leading text block can address the bot. Ignore transcripts and media URLs.
+  const first =
+    message.msgtype === 'mixed' && identity.groupId ? message.mixed.msg_item[0] : undefined
+  const leadingText = first?.msgtype === 'text' ? first.text.content.trimStart() : ''
+  return { ...identity, unsupported: true, leadingText }
 }
 
 const button = schema.object({ task_id: id, event_key: id })

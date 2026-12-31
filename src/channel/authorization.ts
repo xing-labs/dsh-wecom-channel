@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { ChannelConfig } from '../shared.ts'
-import type { TextMessage, Incoming, Interaction } from '../contracts/channel.ts'
+import type { Message, Incoming, Interaction } from '../contracts/channel.ts'
 
 function keyOf(...parts: unknown[]) {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
@@ -12,15 +12,13 @@ export function afterBotMention(text: string, botName: string) {
     return text.slice(prefix.length).trim()
 }
 
-export function authorize(
-  config: ChannelConfig,
-  msg: TextMessage | Interaction,
-): Incoming | undefined {
+export function authorize(config: ChannelConfig, msg: Message | Interaction): Incoming | undefined {
   const { userId } = msg
   if (msg.botId !== config.botId || !config.allowedUsers.includes(userId)) return
 
   const event = 'kind' in msg
-  let text = event ? '' : msg.text
+  const unsupported = 'unsupported' in msg
+  let text = event ? '' : unsupported ? msg.leadingText : msg.text
   let groupId: string | undefined
   if (msg.chatType === 'group') {
     groupId = msg.groupId
@@ -30,13 +28,13 @@ export function authorize(
     // opts in to checking the literal prefix as well as the callback bot ID.
     if (!event && (config.botName || text.startsWith('@'))) {
       const body = afterBotMention(text, config.botName)
-      if (!body) return
+      if (body === undefined || (!body && !unsupported)) return
       text = body
     }
   }
 
   return {
-    text,
+    text: unsupported ? '' : text,
     userId,
     groupId,
     messageId: event

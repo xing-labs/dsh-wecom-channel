@@ -1,13 +1,21 @@
 import { setImmediate } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
-import { EventType, MessageType, WsCmd, type TextMessage as WecomText } from '@wecom/aibot-node-sdk'
+import {
+  DefaultLogger,
+  EventType,
+  MessageHandler,
+  MessageType,
+  WsCmd,
+  type BaseMessage,
+  type TextMessage as WecomText,
+} from '@wecom/aibot-node-sdk'
 import { assert, expect, test, vi } from 'vitest'
 import { authorize } from '../src/channel/authorization.ts'
-import type { CommandEvent } from '../src/index.ts'
+import type { CommandEvent, CommandHandler } from '../src/index.ts'
 import { createCommandRegistry } from '../src/channel/commands.ts'
 import { ConversationQueue, limits } from '../src/channel/queue.ts'
 import { RequestContext, workWindowMs } from '../src/contracts/request.ts'
-import type { ActionCard, Reply, TextMessage, TaskHandler } from '../src/contracts/channel.ts'
+import type { ActionCard, Reply, Message, TaskHandler } from '../src/contracts/channel.ts'
 import { connect, createClient } from '../src/wecom/connection.ts'
 import { streamReply } from '../src/wecom/reply.ts'
 import { Router } from '../src/channel/router.ts'
@@ -43,7 +51,7 @@ function message(id: string, content: string, userid = 'a') {
   return msg
 }
 
-function accepted(body: TextMessage, options = config) {
+function accepted(body: Message, options = config) {
   const input = authorize(options, body)
   assert.isDefined(input)
   return input
@@ -77,6 +85,81 @@ test('群聊同时验证机器人、成员、群与触发前缀，私聊和不�
   const unnamed = { ...config, botName: '' }
   expect(accepted(message('2', '已去掉前缀'), unnamed).text).toBe('已去掉前缀')
   expect(authorize(unnamed, message('2', '@Override'))).toBeUndefined()
+  const groupImage = parseMessage({
+    ...frame('3', '@助手 问题'),
+    msgtype: 'image',
+    image: { url: 'https://example.invalid/media' },
+  })
+  assert.isDefined(groupImage)
+  expect(authorize(config, groupImage)).toBeUndefined()
+  expect(authorize(unnamed, groupImage)).toBeDefined()
+  expect(authorize(unnamed, { ...groupImage, groupId: 'other' })).toBeUndefined()
+})
+
+test('非文本消息只向获准的原请求提示一次，图文和语音中的文字不触发命令或任务', async () => {
+  const client = createClient('bot', 'test-only')
+  vi.spyOn(client, 'connect').mockReturnValue(client)
+  vi.spyOn(client, 'disconnect').mockImplementation(() => {})
+  const reply = vi.spyOn(client, 'replyStream').mockImplementation(async frame => frame)
+  const commands = createCommandRegistry()
+  const handler = vi.fn<CommandHandler>()
+  commands.register('/日报', handler)
+  const tasks = { run: vi.fn<TaskHandler['run']>(), control: vi.fn<TaskHandler['control']>() }
+  const table = memoryTable<ReceiptRow>()
+  const router = new Router(
+    config,
+    new ReceiptStore(table),
+    tasks,
+    commands,
+    new AbortController().signal,
+  )
+  const warn = vi.fn<(message: string) => void>()
+  const close = connect(client, router, () => {}, warn)
+  const sdk = new MessageHandler(new DefaultLogger())
+  const send = (req_id: string, body: BaseMessage) =>
+    sdk.handleFrame({ cmd: WsCmd.CALLBACK, headers: { req_id }, body }, client)
+  const direct = { aibotid: 'bot', chattype: 'single', from: { userid: 'a' } } as const
+  const media = { url: 'https://example.invalid/media' }
+  const image = { ...direct, msgid: '1', msgtype: 'image', image: media }
+  const mixed = (content: string) => ({
+    msg_item: [
+      { msgtype: 'text', text: { content } },
+      { msgtype: 'image', image: media },
+    ],
+  })
+  const group = { ...direct, chattype: 'group', chatid: 'team', msgtype: 'mixed' } as const
+  try {
+    client.emit('authenticated')
+    send('denied', { ...image, from: { userid: 'c' } })
+    send('image', image)
+    send('duplicate', image)
+    send('voice', { ...direct, msgid: '2', msgtype: 'voice', voice: { content: '/stop' } })
+    send('file', { ...direct, msgid: '3', msgtype: 'file', file: media })
+    send('video', { ...direct, msgid: '4', msgtype: 'video', video: media })
+    send('wrong', { ...group, msgid: '5', mixed: mixed('@同事 /日报') })
+    send('mixed', { ...group, msgid: '6', mixed: mixed('@助手 /日报') })
+    send('mention', { ...group, msgid: '7', mixed: mixed('@助手 ') })
+    await router.drain()
+    expect(reply.mock.calls.map(([frame]) => frame.headers.req_id)).toEqual([
+      'image',
+      'voice',
+      'file',
+      'video',
+      'mixed',
+      'mention',
+    ])
+    for (const [, , content, finish] of reply.mock.calls) {
+      expect(content).toBe('当前版本仅支持文本消息，请用文字描述问题或粘贴相关内容。')
+      expect(finish).toBe(true)
+    }
+    expect(table.size).toBe(6)
+    expect(handler).not.toHaveBeenCalled()
+    expect(tasks.run).not.toHaveBeenCalled()
+    expect(tasks.control).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+  } finally {
+    close()
+  }
 })
 
 test('并发重投和重启重投都只执行一次，命令、未知命令和拒绝请求不进入模型', async () => {

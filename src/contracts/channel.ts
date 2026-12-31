@@ -2,16 +2,22 @@ import type { RequestContext } from './request.ts'
 import type { TaskRef } from './session.ts'
 
 /** Validated transport fields, before any channel authorization. */
-export interface TextMessage {
+interface MessageIdentity {
   botId: string
   messageId: string
   chatType: 'group' | 'single'
   groupId?: string
   userId: string
+}
+
+export interface TextMessage extends MessageIdentity {
   text: string
 }
 
-export type Interaction = Omit<TextMessage, 'text'> &
+/** Only the leading text of a mixed group message can be used to verify a mention. */
+export type Message = TextMessage | (MessageIdentity & { unsupported: true; leadingText: string })
+
+export type Interaction = MessageIdentity &
   ({ kind: 'welcome' } | { kind: 'click'; cardId: string; key: string })
 
 export interface ActionCard {
@@ -36,7 +42,7 @@ export interface Reply {
 }
 
 export interface Receiver {
-  receive(message: TextMessage, reply: Reply, receivedAt?: number): Promise<void>
+  receive(message: Message, reply: Reply, receivedAt?: number): Promise<void>
   interact?(
     event: Interaction,
     respond: Reply['finish'],

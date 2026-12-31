@@ -212,6 +212,8 @@ test('首次配对只接收私聊验证码，识别后断开，仅允许原页�
     const reply = { progress: vi.fn<Reply['progress']>(), finish: vi.fn<Reply['finish']>() }
     const message = { ...single, text: '/bind ' + waiting.code }
     await receiver.receive(single, reply)
+    const { text, ...sender } = message
+    await receiver.receive({ ...sender, unsupported: true, leadingText: text }, reply)
     await receiver.receive({ ...message, chatType: 'group', groupId: 'eng' }, reply)
     await receiver.receive({ ...message, userId: 'user,extra' }, reply)
     await receiver.receive({ ...message, text: '/bind 000000' }, reply)

@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { randomInt } from 'node:crypto'
 import { afterBotMention } from '../channel/authorization.ts'
-import type { TextMessage } from '../contracts/channel.ts'
+import type { Message } from '../contracts/channel.ts'
 import type { ConnectionState, PairRequest, PairResult } from '../status.ts'
 import { connect, createClient } from '../wecom/connection.ts'
 import type { Config } from './config.ts'
@@ -140,7 +140,8 @@ export class Pairing {
 
   // Consume even invalid or expired /bind attempts. Never forward a code to a
   // model, a business command, the receipt store or a WeCom reply.
-  consume(message: TextMessage, config: Config): boolean {
+  consume(message: Message, config: Config): boolean {
+    if ('unsupported' in message) return false
     const addressed = afterBotMention(message.text, config.botName)
     const command = addressed ?? message.text
     const match = /^\/bind(?:\s+|$)/u.exec(command)

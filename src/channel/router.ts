@@ -3,12 +3,12 @@ import type {
   ActionCard,
   Incoming,
   Interaction,
+  Message,
   Receipt,
   Receipts,
   Receiver,
   Reply,
   TaskHandler,
-  TextMessage,
 } from '../contracts/channel.ts'
 import { RequestContext } from '../contracts/request.ts'
 import { authorize } from './authorization.ts'
@@ -40,7 +40,7 @@ export class Router implements Receiver {
     return { running: running + this.controls.queries + this.controls.stops, queued }
   }
 
-  receive(message: TextMessage, reply: Reply, receivedAt = Date.now()): Promise<void> {
+  receive(message: Message, reply: Reply, receivedAt = Date.now()): Promise<void> {
     return this.handle(message, reply, receivedAt, this.signal)
   }
 
@@ -54,7 +54,7 @@ export class Router implements Receiver {
   }
 
   private handle(
-    message: TextMessage | Interaction,
+    message: Message | Interaction,
     reply: Reply,
     receivedAt: number,
     signal: AbortSignal,
@@ -62,12 +62,36 @@ export class Router implements Receiver {
     const input = authorize(this.config, message)
     if (!input || signal.aborted) return Promise.resolve()
     const event = 'kind' in message ? message : undefined
-    const job = this.route(input, reply, receivedAt, signal, event).catch(async () => {
-      if (!signal.aborted)
-        await reply.finish('处理失败。请先发送「查看进度」核实任务状态，避免重复提交。')
-    })
+    const job =
+      'unsupported' in message
+        ? this.notifyOnce(
+            input,
+            reply,
+            receivedAt,
+            signal,
+            '当前版本仅支持文本消息，请用文字描述问题或粘贴相关内容。',
+          )
+        : this.route(input, reply, receivedAt, signal, event).catch(async () => {
+            if (!signal.aborted)
+              await reply.finish('处理失败。请先发送「查看进度」核实任务状态，避免重复提交。')
+          })
     this.active.add(job)
     return job.finally(() => this.active.delete(job))
+  }
+
+  private async notifyOnce(
+    input: Incoming,
+    reply: Reply,
+    receivedAt: number,
+    signal: AbortSignal,
+    text: string,
+    deadline?: number,
+  ) {
+    using request = new RequestContext(input.messageId, signal, receivedAt, deadline, signal)
+    // Share one-shot deduplication with commands, without dispatching or queueing a task.
+    if (!request.active) return
+    const receipt = await request.settle(this.receipts.claim(input, true))
+    if (receipt && request.active) await reply.finish(text)
   }
 
   async drain() {

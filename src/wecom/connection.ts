@@ -69,7 +69,7 @@ export function connect(
     if (!conflict) status('error')
     warn(error instanceof WSAuthFailureError ? '机器人认证失败，请检查凭据。' : '机器人连接异常。')
   })
-  client.on('message.text', (frame: WsFrame) => {
+  function receive(frame: WsFrame) {
     const request = frame.headers?.req_id
     if (!online || !request) return
     const { signal } = connection
@@ -92,11 +92,19 @@ export function connect(
           )
         else await client.replyStream(original, id, content, finish)
       },
-      () => warn('回复未送达，用户可通过 /result 查询。'),
+      () => {
+        if ('unsupported' in message) warn('消息类型提示未送达。')
+        else warn('回复未送达，用户可通过 /result 查询。')
+      },
       receivedAt,
     )
     void router.receive(message, reply, receivedAt).catch(() => warn('消息处理失败。'))
-  })
+  }
+  for (const type of ['text', 'image', 'mixed', 'voice', 'file', 'video'] as const) {
+    client.on(`message.${type}`, frame => {
+      if (frame.body?.msgtype === type) receive(frame)
+    })
+  }
   function interact(frame: WsFrame, kind: Interaction['kind']) {
     const request = frame.headers?.req_id
     if (!online || !request || !router.interact) return
